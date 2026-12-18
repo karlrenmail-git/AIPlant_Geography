@@ -272,7 +272,9 @@
       // Pointer interaction on canvas
       function getCanvasPos(e) {
         var r = cv.canvas.getBoundingClientRect();
-        return { x: e.clientX - r.left, y: e.clientY - r.top };
+        var sx = r.width ? (cv.w / r.width) : 1;
+        var sy = r.height ? (cv.h / r.height) : 1;
+        return { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy };
       }
       function getCompassLayout() {
         var w = cv.w, h = cv.h, narrow = w < 520;
@@ -300,12 +302,12 @@
           cv.canvas.setPointerCapture && cv.canvas.setPointerCapture(e.pointerId);
           return;
         }
-        // Check map landmarks click
-        var rx = L.mw * 0.34, ry = L.mh * 0.33;
-        var best = -1, bestD = 38;
+        // Check map landmarks click (matches drawCompassStep mapCy & ry)
+        var rx = L.mw * 0.34, ry = L.mh * 0.31, mapCy = L.my + 10;
+        var best = -1, bestD = 50;
         for (var i = 0; i < PLACES.length; i++) {
           var px = L.mx + PLACES[i].dx * rx;
-          var py = L.my + PLACES[i].dy * ry;
+          var py = mapCy + PLACES[i].dy * ry;
           var d = Math.hypot(pt.x - px, pt.y - py);
           if (d < bestD) { bestD = d; best = i; }
         }

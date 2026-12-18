@@ -117,11 +117,46 @@
     });
 
     var right = U.el('div', 'tb-status');
-    right.innerHTML =
-      '<div class="tb-pill tb-lv" title="' + lv.title + '">Lv.' + lv.level + '</div>' +
-      '<div class="tb-pill tb-coin">💰 ' + st.coins + '</div>';
+    var accBtn = U.el('button', 'tb-acc-btn', pet.emoji + ' ' + U.esc(st.name) + ' ▾');
+    accBtn.title = '切换或新建家庭成员账号';
+    accBtn.onclick = function () { G.sfx.click(); openAccountModal(); };
+    right.appendChild(accBtn);
+    right.appendChild(U.el('div', 'tb-pill tb-lv', 'Lv.' + lv.level));
+    right.appendChild(U.el('div', 'tb-pill tb-coin', '💰 ' + st.coins));
+
+    var bgmOn = st.bgm !== false;
+    var bgmBtn = U.el('button', 'tb-audio-btn' + (bgmOn ? ' is-on' : ''), bgmOn ? '🎵 音乐开' : '🎵 音乐关');
+    bgmBtn.title = '打开或关闭背景音乐';
+    bgmBtn.onclick = function () {
+      var next = !(G.store.get().bgm !== false);
+      G.store.setBgm(next);
+      bgmBtn.textContent = next ? '🎵 音乐开' : '🎵 音乐关';
+      bgmBtn.classList.toggle('is-on', next);
+      G.sfx.click();
+    };
+    right.appendChild(bgmBtn);
+
+    if (G.tts && G.tts.supported()) {
+      var ttsOn = st.tts !== false;
+      var ttsBtn = U.el('button', 'tb-audio-btn' + (ttsOn ? ' is-on' : ''), ttsOn ? '🗣️ 朗读开' : '🗣️ 朗读关');
+      ttsBtn.title = '打开或关闭语音朗读按钮（点击卡片或题目上的朗读按钮才会播报）';
+      ttsBtn.onclick = function () {
+        var next = !(G.store.get().tts !== false);
+        G.store.setTts(next);
+        ttsBtn.textContent = next ? '🗣️ 朗读开' : '🗣️ 朗读关';
+        ttsBtn.classList.toggle('is-on', next);
+        G.sfx.click();
+      };
+      right.appendChild(ttsBtn);
+
+      var voiceBtn = U.el('button', 'tb-audio-btn', '🎙️ 选音色');
+      voiceBtn.title = '选择不同的朗读音色并试听';
+      voiceBtn.onclick = function () { G.sfx.click(); openVoiceModal(); };
+      right.appendChild(voiceBtn);
+    }
+
     var muteBtn = U.el('button', 'tb-icon-btn', st.muted ? '🔇' : '🔊');
-    muteBtn.title = st.muted ? '开启音效' : '静音';
+    muteBtn.title = st.muted ? '开启按键音效' : '关闭按键音效';
     muteBtn.onclick = function () { G.store.setMuted(!st.muted); muteBtn.textContent = G.store.get().muted ? '🔇' : '🔊'; if (!G.store.get().muted) G.sfx.click(); };
     right.appendChild(muteBtn);
 
@@ -131,6 +166,7 @@
 
   function setScreen(activeTab, renderFn) {
     cleanupAnims();
+    if (G.tts) G.tts.stop();
     flushBadges();
     root.innerHTML = '';
     root.appendChild(renderTopbar(activeTab));
@@ -287,13 +323,18 @@
   function renderExplore(body, unit, lesson) {
     // Story hook
     if (lesson.intro) {
-      body.appendChild(U.el('div', 'intro-banner', '<span class="ib-ico">🧭</span><p>' + U.esc(lesson.intro) + '</p>'));
+      var introEl = U.el('div', 'intro-banner', '<span class="ib-ico">🧭</span><p>' + U.esc(lesson.intro) + '</p>');
+      if (G.tts && G.tts.supported()) {
+        introEl.appendChild(G.tts.makeBtn(lesson.title + '。' + lesson.intro, '🔊 朗读'));
+      }
+      body.appendChild(introEl);
     }
 
     // Lesson Animations
     var animList = lesson.anims || [];
     if (animList.length) {
       var aSec = U.el('section', 'explore-sec');
+      body.appendChild(aSec);
       aSec.appendChild(U.el('h3', 'sec-title', '🎬 互动地理实验室（动手拖一拖、点一点！）'));
       if (animList.length > 1) {
         var aTabs = U.el('div', 'anim-switcher');
@@ -324,7 +365,6 @@
         if (one.caption) aSec.appendChild(U.el('div', 'anim-caption', U.esc(one.caption)));
         mountAnim(stageOne, one.id, one.step);
       }
-      body.appendChild(aSec);
     }
 
     // Knowledge Cards Collection
@@ -337,57 +377,266 @@
     var modalHost = U.el('div');
     cSec.appendChild(modalHost);
 
-    cards.forEach(function (c, i) {
-      var lv = G.store.cardLevel(c.id);
-      var lvTxt = ['未收集', '已收集', '熟悉中', '已精通 ⭐'][lv] || '未收集';
-      var cardEl = U.el('div', 'kcard' + (lv >= 1 ? ' is-seen' : '') + (lv >= 3 ? ' is-master' : ''));
-      cardEl.innerHTML =
-        '<div class="kc-head"><span class="kc-idx">#' + (i + 1) + '</span><span class="kc-badge lv-' + lv + '">' + lvTxt + '</span></div>' +
-        '<h4 class="kc-title">' + U.esc(c.title) + '</h4>' +
-        '<p class="kc-text">' + U.esc(c.text) + '</p>' +
-        (c.tip ? '<div class="kc-tip">💡 ' + U.esc(c.tip) + '</div>' : '') +
-        '<div class="kc-foot"></div>';
-
-      var foot = cardEl.querySelector('.kc-foot');
-      var colBtn = U.el('button', 'btn btn-sm ' + (lv >= 1 ? 'btn-ghost' : 'btn-primary'), lv >= 1 ? '✅ 已收入图鉴' : '✨ 点击收集 (+3💰)');
-      colBtn.onclick = function () {
-        var isNew = G.store.seeCard(c.id);
-        G.sfx.flip();
-        if (isNew) {
-          colBtn.textContent = '✅ 已收入图鉴';
-          colBtn.className = 'btn btn-sm btn-ghost';
-          cardEl.classList.add('is-seen');
-          cardEl.querySelector('.kc-badge').textContent = '已收集';
-          cardEl.querySelector('.kc-badge').className = 'kc-badge lv-1';
-          showToast('🃏 收集知识卡「' + c.title + '」+3💰');
-          flushBadges();
-        }
+      var coinRefresh = function () {
+        var elC = document.querySelector('.tb-coin');
+        if (elC) elC.textContent = '💰 ' + G.store.get().coins;
+        var elL = document.querySelector('.tb-lv');
+        if (elL) elL.textContent = 'Lv.' + G.store.levelInfo().level;
       };
-      foot.appendChild(colBtn);
 
-      if (c.anim && G.anims.get(c.anim.id)) {
-        var anBtn = U.el('button', 'btn btn-sm btn-secondary', '🎬 看演示');
-        anBtn.onclick = function () {
-          G.sfx.click();
-          openAnimModal(c.title, c.anim.id, c.anim.step);
-        };
-        foot.appendChild(anBtn);
-      }
+    cards.forEach(function (c, i) {
+      var rw = G.store.cardReward(c, lesson, unit);
+      var cardEl = U.el('div', 'kcard');
       cGrid.appendChild(cardEl);
+
+      function renderCard() {
+        var lv = G.store.cardLevel(c.id);
+        var lvTxt = ['未收集', '已收集', '熟悉中', '已精通 ⭐'][lv] || '未收集';
+        var stCard = G.store.get().cards[c.id];
+        var savedCoins = (stCard && stCard.earnedCoins != null) ? stCard.earnedCoins : rw.coins;
+        cardEl.className = 'kcard' + (lv >= 1 ? ' is-seen' : '') + (lv >= 3 ? ' is-master' : '');
+        cardEl.innerHTML =
+          '<div class="kc-head">' +
+            '<span class="kc-idx">#' + (i + 1) + ' <span class="kc-diff diff-' + rw.tier + '">' + rw.stars + ' ' + rw.label + ' (+' + rw.coins + '💰)</span></span>' +
+            '<span class="kc-badge lv-' + lv + '">' + lvTxt + '</span>' +
+          '</div>' +
+          '<h4 class="kc-title">' + U.esc(c.title) + '</h4>' +
+          '<p class="kc-text">' + U.esc(c.text) + '</p>' +
+          (c.tip ? '<div class="kc-tip">💡 ' + U.esc(c.tip) + '</div>' : '') +
+          '<div class="kc-foot"></div>';
+
+        var foot = cardEl.querySelector('.kc-foot');
+        if (lv >= 1) {
+          var unBtn = U.el('button', 'btn btn-sm btn-cancel-card', '✅ 已收入（点取消退还 ' + savedCoins + '💰）');
+          unBtn.onclick = function () {
+            if (!confirm('确定要取消收集「' + c.title + '」吗？\n取消后将退还 ' + savedCoins + ' 金币，该知识点恢复为未收集状态。')) return;
+            var res = G.store.unseeCard(c.id);
+            G.sfx.click();
+            if (res.cancelled) {
+              renderCard();
+              coinRefresh();
+              showToast('↩️ 已取消「' + c.title + '」，退还 ' + res.refundedCoins + '💰');
+            }
+          };
+          foot.appendChild(unBtn);
+        } else {
+          var colBtn = U.el('button', 'btn btn-sm btn-primary', '✨ 点击收集 (+' + rw.coins + '💰)');
+          colBtn.onclick = function () {
+            var res = G.store.seeCard(c.id, rw);
+            G.sfx.flip();
+            if (res.isNew) {
+              renderCard();
+              coinRefresh();
+              showToast('🃏 收集「' + c.title + '」（' + rw.label + '）+' + res.coins + '💰');
+              flushBadges();
+            }
+          };
+          foot.appendChild(colBtn);
+        }
+
+        if (G.tts && G.tts.supported()) {
+          var cardSpeech = c.title + '。' + c.text + (c.tip ? '。记忆小窍门：' + c.tip : '');
+          foot.appendChild(G.tts.makeBtn(cardSpeech, '🔊 朗读'));
+        }
+
+        if (c.anim && G.anims.get(c.anim.id)) {
+          var anBtn = U.el('button', 'btn btn-sm btn-secondary', '🎬 看演示');
+          anBtn.onclick = function () {
+            G.sfx.click();
+            openAnimModal(c.title, c.anim.id, c.anim.step);
+          };
+          foot.appendChild(anBtn);
+        }
+      }
+      renderCard();
     });
 
     // Bottom CTA to Play
     var cta = U.el('div', 'explore-cta');
-    var allBtn = U.el('button', 'btn btn-primary btn-lg', '🚀 知识卡都看懂了！去趣味闯关 →');
+    var allBtn = U.el('button', 'btn btn-primary btn-lg', '🚀 去趣味闯关 →');
     allBtn.onclick = function () {
       G.sfx.click();
-      cards.forEach(function (c) { G.store.seeCard(c.id); });
       G.store.setLessonExplore(lesson.id);
       showLesson(unit, lesson, 'play');
     };
     cta.appendChild(allBtn);
     cSec.appendChild(cta);
     body.appendChild(cSec);
+  }
+
+  function openAccountModal() {
+    var overlay = U.el('div', 'modal-overlay');
+    var box = U.el('div', 'modal-box');
+    box.style.maxWidth = '560px';
+    var head = U.el('div', 'modal-head');
+    head.appendChild(U.el('h3', '', '👨‍👩‍👧‍👦 家庭成员学习账号'));
+    var close = U.el('button', 'btn btn-ghost btn-sm', '✕ 关闭');
+    function doClose() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
+    close.onclick = doClose;
+    overlay.onclick = function (e) { if (e.target === overlay) doClose(); };
+    head.appendChild(close);
+    box.appendChild(head);
+
+    box.appendChild(U.el('p', 'page-sub', '家里有多个孩子时，可以为每个孩子建一个独立账号，学习进度、图鉴、错题本、金币和宠物互不干扰！'));
+
+    var listEl = U.el('div', 'voice-list');
+    box.appendChild(listEl);
+
+    function renderAccounts() {
+      var list = G.store.listProfiles();
+      listEl.innerHTML = '';
+      list.forEach(function (p) {
+        var petObj = G.store.PETS.filter(function (x) { return x.id === p.pet; })[0] || G.store.PETS[0];
+        var row = U.el('div', 'voice-row' + (p.active ? ' is-active' : ''));
+        row.appendChild(U.el('div', 'vr-info',
+          '<div class="vr-name">' + petObj.emoji + ' ' + U.esc(p.name) + (p.active ? ' <span class="vr-rec">当前使用</span>' : '') + '</div>' +
+          '<div class="vr-sub">Lv.' + p.level + ' · 💰 ' + p.coins + ' · 已探索 ' + p.seen + ' · 已精通 ' + p.master + '</div>'));
+        var acts = U.el('div', 'vr-acts');
+        if (!p.active) {
+          var sw = U.el('button', 'btn btn-sm btn-primary', '切换使用');
+          sw.onclick = function () {
+            G.store.switchProfile(p.id);
+            G.sfx.flip();
+            doClose();
+            showToast('👋 已切换到「' + p.name + '」的账号！');
+            showHome();
+          };
+          acts.appendChild(sw);
+        }
+        if (list.length > 1) {
+          var del = U.el('button', 'btn btn-sm btn-ghost', '删除');
+          del.onclick = function () {
+            if (!confirm('确定要删除「' + p.name + '」的账号及所有学习记录吗？此操作无法撤销。')) return;
+            G.store.deleteProfile(p.id);
+            G.sfx.click();
+            renderAccounts();
+            showHome();
+          };
+          acts.appendChild(del);
+        }
+        row.appendChild(acts);
+        listEl.appendChild(row);
+      });
+    }
+    renderAccounts();
+
+    // New child account form
+    var form = U.el('div', 'acc-new-box');
+    form.innerHTML = '<div class="acc-new-title">➕ 新建孩子账号</div>';
+    var row1 = U.el('div', 'name-row');
+    var inp = document.createElement('input');
+    inp.className = 'dex-search';
+    inp.placeholder = '输入孩子名字（如：哥哥、妹妹、小明）';
+    var selPet = 'penguin';
+    var petBtns = U.el('div', 'acc-pet-pick');
+    G.store.PETS.forEach(function (p) {
+      var b = U.el('button', 'btn btn-sm ' + (p.id === selPet ? 'btn-primary' : 'btn-ghost'), p.emoji);
+      b.title = p.name;
+      b.onclick = function () {
+        selPet = p.id;
+        Array.prototype.forEach.call(petBtns.children, function (x) { x.className = 'btn btn-sm btn-ghost'; });
+        b.className = 'btn btn-sm btn-primary';
+      };
+      petBtns.appendChild(b);
+    });
+    var addBtn = U.el('button', 'btn btn-primary btn-sm', '创建并切换');
+    addBtn.onclick = function () {
+      var nm = inp.value.trim();
+      if (!nm) { showToast('请先输入孩子名字'); inp.focus(); return; }
+      G.store.createProfile(nm, selPet);
+      G.sfx.win();
+      doClose();
+      showToast('🎉 已为「' + nm + '」创建独立学习账号！');
+      showHome();
+    };
+    row1.appendChild(inp); row1.appendChild(petBtns); row1.appendChild(addBtn);
+    form.appendChild(row1);
+    box.appendChild(form);
+
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+  }
+
+  function openVoiceModal() {
+    var overlay = U.el('div', 'modal-overlay');
+    var box = U.el('div', 'modal-box');
+    box.style.maxWidth = '560px';
+    var head = U.el('div', 'modal-head');
+    head.appendChild(U.el('h3', '', '🎙️ 选择朗读音色与语速'));
+    var close = U.el('button', 'btn btn-ghost btn-sm', '✕ 关闭');
+    function doClose() {
+      if (G.tts) G.tts.stop();
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    }
+    close.onclick = doClose;
+    overlay.onclick = function (e) { if (e.target === overlay) doClose(); };
+    head.appendChild(close);
+    box.appendChild(head);
+
+    var tip = U.el('div', 'voice-tip',
+      '💡 <b>想要更像真人的温柔女声？</b><br>' +
+      '• <b>Windows 电脑</b>：推荐用自带的 <b>Edge 浏览器</b>打开本文件（联网时会自动出现微软「晓晓 / 晓伊」超自然真人女声）。<br>' +
+      '• <b>苹果 Mac</b>：系统设置 → 辅助功能 → 朗读内容 → 可下载「婷婷（优化）」语音包。<br>' +
+      '• 断网时会自动使用电脑自带的本地离线音色。');
+    box.appendChild(tip);
+
+    // Speed picker
+    var spRow = U.el('div', 'voice-speed-row');
+    spRow.appendChild(U.el('span', '', '语速：'));
+    var curRate = G.tts.getRate();
+    [['🐢 慢速 (一年级)', 0.84], ['🙂 适中 (推荐)', 0.95], ['🐇 稍快', 1.06]].forEach(function (item) {
+      var b = U.el('button', 'btn btn-sm ' + (Math.abs(curRate - item[1]) < 0.04 ? 'btn-primary' : 'btn-ghost'), item[0]);
+      b.onclick = function () {
+        G.store.setTtsRate(item[1]);
+        Array.prototype.forEach.call(spRow.querySelectorAll('button'), function (x) { x.className = 'btn btn-sm btn-ghost'; });
+        b.className = 'btn btn-sm btn-primary';
+        G.tts.speak('你好小探险家，这个语速听起来舒服吗？');
+      };
+      spRow.appendChild(b);
+    });
+    box.appendChild(spRow);
+
+    var listBox = U.el('div', 'voice-list');
+    box.appendChild(listBox);
+
+    function renderVoices() {
+      var list = G.tts.listVoices();
+      var curName = G.tts.getVoiceName();
+      listBox.innerHTML = '';
+      if (!list.length) {
+        listBox.innerHTML = '<div class="empty-box" style="padding:20px">当前浏览器未检测到中文语音包，建议换用 Edge 或 Chrome 浏览器打开。</div>';
+        return;
+      }
+      list.forEach(function (entry, idx) {
+        var v = entry.voice;
+        var active = v.name === curName;
+        var tag = entry.natural ? '✨ 自然真人音色' : (v.localService ? '💻 本地离线音色' : '☁️ 在线音色');
+        var row = U.el('div', 'voice-row' + (active ? ' is-active' : ''));
+        var info = U.el('div', 'vr-info',
+          '<div class="vr-name">' + U.esc(v.name) + (idx === 0 ? ' <span class="vr-rec">推荐</span>' : '') + '</div>' +
+          '<div class="vr-sub">' + tag + ' · ' + U.esc(v.lang) + '</div>');
+        var acts = U.el('div', 'vr-acts');
+        var tryBtn = U.el('button', 'btn btn-sm btn-secondary', '▶ 试听');
+        tryBtn.onclick = function (e) {
+          e.stopPropagation();
+          G.tts.speak('你好小探险家！欢迎来到地理大冒险，今天我们一起探索神奇的地球吧！', tryBtn, v);
+        };
+        var pickBtn = U.el('button', 'btn btn-sm ' + (active ? 'btn-primary' : 'btn-ghost'), active ? '✅ 当前使用' : '选用');
+        pickBtn.onclick = function () {
+          G.store.setTtsVoice(v.name);
+          G.sfx.click();
+          renderVoices();
+          showToast('✅ 已切换朗读音色');
+        };
+        acts.appendChild(tryBtn); acts.appendChild(pickBtn);
+        row.appendChild(info); row.appendChild(acts);
+        listBox.appendChild(row);
+      });
+    }
+    renderVoices();
+
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
   }
 
   function openAnimModal(title, animId, step) {
@@ -464,9 +713,18 @@
 
     list.forEach(function (ex, idx) {
       var card = U.el('div', 'explain-card');
-      card.appendChild(U.el('div', 'ex-q', '<span class="ex-num">Q' + (idx + 1) + '</span> ' + U.esc(ex.q)));
+      var exTop = U.el('div', 'q-top-row');
+      exTop.appendChild(U.el('div', 'ex-q', '<span class="ex-num">Q' + (idx + 1) + '</span> ' + U.esc(ex.q)));
+      if (G.tts && G.tts.supported()) {
+        exTop.appendChild(G.tts.makeBtn(ex.q, '🔊 朗读'));
+      }
+      card.appendChild(exTop);
       var revealBtn = U.el('button', 'btn btn-secondary btn-sm', '👀 我讲完了，核对得分要点');
       var ptsBox = U.el('div', 'ex-points hidden');
+      if (G.tts && G.tts.supported()) {
+        var ptSpeech = '参考要点有：' + (ex.points || []).map(function (p, k) { return '第' + (k + 1) + '条，' + p; }).join('；');
+        ptsBox.appendChild(G.tts.makeBtn(ptSpeech, '🔊 朗读要点'));
+      }
       (ex.points || []).forEach(function (pt) {
         var lbl = U.el('label', 'ex-pt');
         var cb = document.createElement('input'); cb.type = 'checkbox';
@@ -704,12 +962,49 @@
         filtered.slice(0, 80).forEach(function (r) {
           var lv = G.store.cardLevel(r.card.id);
           var lvTxt = ['未探索', '已收集', '熟悉中', '已精通 ⭐'][lv];
+          var rw = G.store.cardReward(r.card, r.lesson, r.unit);
+          var stCard = G.store.get().cards[r.card.id];
+          var savedCoins = (stCard && stCard.earnedCoins != null) ? stCard.earnedCoins : rw.coins;
           var row = U.el('div', 'dex-item');
           row.innerHTML =
-            '<div class="di-top"><span class="di-tag">' + U.esc(r.unit.book + ' · ' + r.lesson.title) + '</span><span class="kc-badge lv-' + lv + '">' + lvTxt + '</span></div>' +
+            '<div class="di-top"><span class="di-tag">' + U.esc(r.unit.book + ' · ' + r.lesson.title) + ' <span class="kc-diff diff-' + rw.tier + '">' + rw.stars + ' ' + rw.label + ' (+' + rw.coins + '💰)</span></span><span class="kc-badge lv-' + lv + '">' + lvTxt + '</span></div>' +
             '<div class="di-title">' + U.esc(r.card.title) + '</div>' +
             '<div class="di-text">' + U.esc(r.card.text) + '</div>' +
             (r.card.tip ? '<div class="kc-tip">💡 ' + U.esc(r.card.tip) + '</div>' : '');
+          var dFoot = U.el('div', 'kc-foot');
+          if (lv >= 1) {
+            var cancelBtn = U.el('button', 'btn btn-sm btn-cancel-card', '↩️ 取消收入（退还 ' + savedCoins + '💰）');
+            cancelBtn.onclick = function () {
+              if (!confirm('确定取消收入「' + r.card.title + '」吗？将退还 ' + savedCoins + ' 金币，恢复为未探索状态。')) return;
+              var res = G.store.unseeCard(r.card.id);
+              G.sfx.click();
+              if (res.cancelled) {
+                var elC = document.querySelector('.tb-coin');
+                if (elC) elC.textContent = '💰 ' + G.store.get().coins;
+                showToast('↩️ 已取消「' + r.card.title + '」，退还 ' + res.refundedCoins + '💰');
+                renderList();
+              }
+            };
+            dFoot.appendChild(cancelBtn);
+          } else {
+            var colB = U.el('button', 'btn btn-sm btn-primary', '✨ 收集 (+' + rw.coins + '💰)');
+            colB.onclick = function () {
+              var res = G.store.seeCard(r.card.id, rw);
+              G.sfx.flip();
+              if (res.isNew) {
+                var elC = document.querySelector('.tb-coin');
+                if (elC) elC.textContent = '💰 ' + G.store.get().coins;
+                showToast('🃏 收集「' + r.card.title + '」+' + res.coins + '💰');
+                renderList();
+              }
+            };
+            dFoot.appendChild(colB);
+          }
+          if (G.tts && G.tts.supported()) {
+            var sp = r.card.title + '。' + r.card.text + (r.card.tip ? '。记忆小窍门：' + r.card.tip : '');
+            dFoot.appendChild(G.tts.makeBtn(sp, '🔊 朗读'));
+          }
+          row.appendChild(dFoot);
           listEl.appendChild(row);
         });
       }
@@ -789,7 +1084,12 @@
       var total = idx.list.length, seen = 0, master = 0;
       idx.list.forEach(function (r) { var l = G.store.cardLevel(r.card.id); if (l >= 1) seen++; if (l >= 3) master++; });
 
-      main.appendChild(U.el('h2', 'page-title', '📊 家长学习报告 & 存档管理'));
+      var repHead = U.el('div', 'q-top-row');
+      repHead.appendChild(U.el('h2', 'page-title', '📊 家长学习报告 — ' + U.esc(st.name)));
+      var swAcc = U.el('button', 'btn btn-secondary btn-sm', '👨‍👩‍👧‍👦 切换/管理家庭账号');
+      swAcc.onclick = function () { G.sfx.click(); openAccountModal(); };
+      repHead.appendChild(swAcc);
+      main.appendChild(repHead);
       var kpi = U.el('div', 'kpi-row');
       kpi.innerHTML =
         '<div class="kpi-box"><span>总知识点覆盖</span><strong>' + total + ' 个</strong></div>' +

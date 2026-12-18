@@ -29,6 +29,27 @@
     setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); }, 1100);
   }
 
+  function questionSpeechText(q) {
+    var parts = [q.q];
+    var letters = ['A', 'B', 'C', 'D', 'E'];
+    if ((q.type === 'choice' || q.type === 'multi') && q.options) {
+      q.options.forEach(function (o, i) { parts.push('选项' + (letters[i] || (i + 1)) + '，' + o); });
+    } else if (q.type === 'tf') {
+      parts.push('请判断是对还是错。');
+    } else if (q.type === 'fill' && q.pool) {
+      parts.push('可选词块有：' + q.pool.join('，'));
+    } else if (q.type === 'sort' && q.buckets) {
+      parts.push('请把卡片分到以下盒子里：' + q.buckets.join('，'));
+    } else if (q.type === 'order' && q.items) {
+      parts.push('请把这些项目按要求排好顺序。');
+    } else if (q.type === 'match' && q.pairs) {
+      parts.push('请把左边和右边对应的卡片连起来。');
+    } else if (q.type === 'map') {
+      parts.push('请在地图上点出正确位置。');
+    }
+    return parts.join('。');
+  }
+
   // Renders one question inside `host` and calls `onResult(isRight)` once answered.
   function renderQuestion(host, q, onResult) {
     host.innerHTML = '';
@@ -38,7 +59,12 @@
       fill: '🧩 词块填空', match: '🔗 闪电连线', sort: '📦 分类传送带',
       order: '📶 排兵布阵', map: '🗺️ 地图寻宝'
     };
-    host.appendChild(U.el('div', 'q-type-badge', tagMap[q.type] || '❓ 地理挑战'));
+    var qTop = U.el('div', 'q-top-row');
+    qTop.appendChild(U.el('div', 'q-type-badge', tagMap[q.type] || '❓ 地理挑战'));
+    if (G.tts && G.tts.supported()) {
+      qTop.appendChild(G.tts.makeBtn(function () { return questionSpeechText(q); }, '🔊 朗读题目'));
+    }
+    host.appendChild(qTop);
     host.appendChild(U.el('div', 'q-stem', U.esc(q.q)));
 
     // Optional visual aids: showMap / chart / svg
@@ -361,7 +387,7 @@
       var hud = U.el('div', 'quiz-hud');
       wrap.appendChild(hud);
       var backBtn = U.el('button', 'btn btn-ghost btn-sm', '← 返回');
-      backBtn.onclick = function () { G.sfx.click(); if (opts.onExit) opts.onExit(); };
+      backBtn.onclick = function () { G.sfx.click(); if (G.tts) G.tts.stop(); if (opts.onExit) opts.onExit(); };
       var progWrap = U.el('div', 'quiz-prog-wrap');
       var progBar = U.el('div', 'quiz-prog-bar');
       var progFill = U.el('div', 'quiz-prog-fill');
@@ -404,6 +430,7 @@
       }
 
       function showNext() {
+        if (G.tts) G.tts.stop();
         feedback.className = 'quiz-feedback hidden';
         feedback.innerHTML = '';
         if (idx >= items.length || (isBoss && (bossHp <= 0 || playerHp <= 0))) {
@@ -434,13 +461,19 @@
           G.store.recordAnswer(item.q.k, ok, item.lessonId, item.qIndex, combo);
           updateHud();
 
+          var expText = item.q.explain || '记住这个知识点，下次一定秒杀！';
           feedback.className = 'quiz-feedback ' + (ok ? 'fb-right' : 'fb-wrong');
           feedback.innerHTML =
             '<div class="fb-head">' + (ok ? '🎉 太棒了！答对了！' + (combo >= 3 ? '（🔥 ' + combo + '连击！）' : '') : '💡 差一点点，看看解析吧！') + '</div>' +
-            '<div class="fb-exp">' + U.esc(item.q.explain || '记住这个知识点，下次一定秒杀！') + '</div>';
+            '<div class="fb-exp">' + U.esc(expText) + '</div>';
+          var fbActs = U.el('div', 'fb-acts');
+          if (G.tts && G.tts.supported()) {
+            fbActs.appendChild(G.tts.makeBtn(expText, '🔊 朗读解析'));
+          }
           var nextBtn = U.el('button', 'btn btn-primary', (idx + 1 >= items.length || (isBoss && (bossHp <= 0 || playerHp <= 0))) ? '查看战果 🏆' : '下一题 →');
-          nextBtn.onclick = function () { G.sfx.click(); idx++; showNext(); };
-          feedback.appendChild(nextBtn);
+          nextBtn.onclick = function () { G.sfx.click(); if (G.tts) G.tts.stop(); idx++; showNext(); };
+          fbActs.appendChild(nextBtn);
+          feedback.appendChild(fbActs);
           feedback.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         });
       }
@@ -555,7 +588,12 @@
           wrap.appendChild(hud);
 
           var card = U.el('div', 'quiz-card');
-          card.appendChild(U.el('div', 'q-stem', '请找出：' + label));
+          var qTop2 = U.el('div', 'q-top-row');
+          qTop2.appendChild(U.el('div', 'q-stem', '请找出：' + label));
+          if (G.tts && G.tts.supported()) {
+            qTop2.appendChild(G.tts.makeBtn('请在地图上找出，' + label, '🔊 朗读'));
+          }
+          card.appendChild(qTop2);
           var mbox = U.el('div', 'q-map-box');
           card.appendChild(mbox);
           wrap.appendChild(card);
