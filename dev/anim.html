@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>动画测试</title>
+<style>body{margin:0;padding:16px;background:#eef4fb;font-family:"PingFang SC","Microsoft YaHei",sans-serif}#stage{max-width:900px;margin:auto;background:#fff;border-radius:16px;padding:8px;box-shadow:0 4px 20px rgba(0,0,0,.1)}</style>
+<script src="../src/core/00_base.js"></script>
+<script src="../src/core/01_geo.js"></script>
+<script src="../src/data/maps.js"></script>
+<script>
+  var qs = new URLSearchParams(location.search); var ID = qs.get('id') || 'rotation';
+  document.write('<script src="../src/anim/anim_' + ID + '.js"><\/script>');
+</script>
+</head><body>
+<div id="stage"></div>
+<div id="err" style="color:red;white-space:pre-wrap"></div>
+<script>
+  window.onerror = function (m, s, l) { document.getElementById('err').textContent += m + ' @' + s + ':' + l + '\n'; };
+  try {
+    var d = GEO.anims.get(ID);
+    if (!d) throw new Error('anim not registered: ' + ID);
+    document.title = d.title;
+    var inst = d.create(document.getElementById('stage'), { step: qs.get('step') || undefined });
+    if (!inst || typeof inst.destroy !== 'function') throw new Error('create() must return {destroy}');
+  } catch (e) { document.getElementById('err').textContent += e.stack; }
+</script>
+</body></html>
